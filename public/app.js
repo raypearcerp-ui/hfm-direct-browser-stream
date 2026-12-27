@@ -1,4 +1,4 @@
-let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, isTesting = false;
+let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, isTesting, userStopped = false;
 const btn = document.getElementById('toggleBtn');
 const testBtn = document.getElementById('testMicBtn');
 const log = document.getElementById('log');
@@ -9,7 +9,6 @@ const audioSourceEl = document.getElementById('audioSource');
 const refreshBtn = document.getElementById('refreshDevices');
 const meterFill = document.getElementById('meterFill');
 const dbLabel = document.getElementById('dbLabel');
-let userStopped = false;
 
 serverTypeEl.onchange = () => {
   const isIcecast = serverTypeEl.value === 'icecast';
@@ -169,28 +168,30 @@ btn.onclick = async () => {
     await requestWakeLock();
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${location.host}`);
 
-    ws.onopen = () => {
-      ws.send(JSON.stringify({
-        pin: document.getElementById('pin').value,
-        serverType: serverTypeEl.value,
-        host: document.getElementById('host').value.trim(),
-        port: document.getElementById('port').value.trim(),
-        mount: document.getElementById('mount').value.trim(),
-        password: document.getElementById('password').value
-      }));
+    function startWebSocket(finalStream) {
+      ws = new WebSocket(`${proto}//${location.host}`);
 
-      const mimeType = getSupportedMimeType();
-      recorder = new MediaRecorder(finalStream, mimeType ? { mimeType } : undefined);
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0 && ws.readyState === WebSocket.OPEN) ws.send(e.data);
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          pin: document.getElementById('pin').value,
+          serverType: serverTypeEl.value,
+          host: document.getElementById('host').value.trim(),
+          port: document.getElementById('port').value.trim(),
+          mount: document.getElementById('mount').value.trim(),
+          password: document.getElementById('password').value
+        }));
+      
+        const mimeType = getSupportedMimeType();
+        recorder = new MediaRecorder(finalStream, mimeType ? { mimeType } : undefined);
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0 && ws.readyState === WebSocket.OPEN) ws.send(e.data);
+        };
+        recorder.start(500);
+        btn.textContent = 'Stop Broadcasting';
+        log.textContent = `Status: Streaming (${mimeType || 'default codec'})...`;
       };
-      recorder.start(500);
-      btn.textContent = 'Stop Broadcasting';
-      log.textContent = `Status: Streaming (${mimeType || 'default codec'})...`;
-    };
-
+    }
     ws.onmessage = (e) => {
       const data = JSON.parse(e.data);
       log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
