@@ -25,10 +25,10 @@
     <option value="icecast">Icecast</option>
   </select>
 
-  <label>Server Host (no http://)</label>
+  <label>Address / Host</label>
   <input id="host" placeholder="e.g. https://myradiostream.com" autocapitalize="none" autocorrect="off" />
 
-  <label>Listener Port</label>
+  <label>Stream Port</label>
   <input id="port" type="number" inputmode="numeric" placeholder="e.g. 12345" />
   <div id="portHint" class="hint">Enter your standard listener port (script automatically uses Port + 1 for SHOUTcast).</div>
 
@@ -37,7 +37,7 @@
     <input id="mount" value="/stream" autocapitalize="none" autocorrect="off" />
   </div>
 
-  <label>Source Password</label>
+  <label>Stream Password</label>
   <input id="password" type="password" />
 
   <button id="toggleBtn">Start Broadcasting</button>
