@@ -169,7 +169,7 @@ btn.onclick = async () => {
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
 
-    function startWebSocket(finalStream) {
+   // function startWebSocket(finalStream) {
       ws = new WebSocket(`${proto}//${location.host}`);
 
       ws.onopen = () => {
@@ -191,7 +191,7 @@ btn.onclick = async () => {
         btn.textContent = 'Stop Broadcasting';
         log.textContent = `Status: Streaming (${mimeType || 'default codec'})...`;
       };
-    }
+  //  }
     ws.onmessage = (e) => {
       const data = JSON.parse(e.data);
       log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
