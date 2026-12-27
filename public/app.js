@@ -169,10 +169,10 @@ btn.onclick = async () => {
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
 
-    function startWebSocket(finalStream) {
+
       ws = new WebSocket(`${proto}//${location.host}`);
-    };
-    
+
+    function startWebSocket(finalStream) {    
       ws.onopen = () => {
         ws.send(JSON.stringify({
           pin: document.getElementById('pin').value,
@@ -206,7 +206,7 @@ btn.onclick = async () => {
           stopAll();
         }
       };
-//    };
+    };
     
   } catch (err) {
     stopAll(`Audio/Browser Error: ${err.message}`);
