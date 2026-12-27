@@ -9,6 +9,12 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
+setInterval(() => {
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) client.ping();
+  });
+}, 20000);
+
 const DJ_PIN = process.env.DJ_PIN || '1234';
 
 app.use(express.static(path.join(__dirname, 'public')));
