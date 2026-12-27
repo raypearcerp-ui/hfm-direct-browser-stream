@@ -9,6 +9,7 @@ const audioSourceEl = document.getElementById('audioSource');
 const refreshBtn = document.getElementById('refreshDevices');
 const meterFill = document.getElementById('meterFill');
 const dbLabel = document.getElementById('dbLabel');
+let userStopped = false;
 
 serverTypeEl.onchange = () => {
   const isIcecast = serverTypeEl.value === 'icecast';
@@ -128,6 +129,7 @@ async function requestWakeLock() {
 }
 
 function stopAll(statusMsg) {
+  userStopped = true;
   isTesting = false;
   testBtn.textContent = 'Test';
   stopLevelMeter();
@@ -157,6 +159,7 @@ testBtn.onclick = async () => {
 };
 
 btn.onclick = async () => {
+  userStopped = false;
   if (recorder && recorder.state === 'recording') { stopAll('Status: Stopped'); return; }
   if (isTesting) stopAll();
   try {
@@ -193,7 +196,15 @@ btn.onclick = async () => {
       log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
     };
 
-    ws.onclose = () => stopAll();
+ws.onclose = () => {
+  if (!userStopped) {
+    log.textContent = 'Status: Connection dropped — reconnecting in 2s...';
+    setTimeout(() => { if (!userStopped) startWebSocket(finalStream); }, 2000);
+  } else {
+    stopAll();
+  }
+};
+    
   } catch (err) {
     stopAll(`Audio/Browser Error: ${err.message}`);
   }
