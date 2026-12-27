@@ -8,6 +8,9 @@
     body { font-family: system-ui, -apple-system, sans-serif; max-width: 460px; margin: 32px auto; padding: 0 16px; }
     label { display: block; margin-top: 12px; font-weight: 600; font-size: 14px; }
     input, select { width: 100%; padding: 10px; margin-top: 4px; box-sizing: border-box; font-size: 16px; }
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+    .row select { margin-top: 0; flex: 1; }
+    .small-btn { margin-top: 0; width: auto; padding: 10px 14px; font-size: 16px; }
     button { margin-top: 18px; padding: 14px; width: 100%; font-size: 16px; font-weight: 600; cursor: pointer; }
     #log { margin-top: 16px; padding: 12px; background: #f4f4f4; border-radius: 6px; font-size: 13px; word-break: break-word; }
     .hint { font-size: 12px; color: #555; margin-top: 4px; }
@@ -17,7 +20,16 @@
   <h2>HFM Stream via browser</h2>
 
   <label>Hayes FM streaming password</label>
-  <input id="pin" type="password" placeholder="Streaming password" />
+  <input id="pin" type="password" placeholder="Your Render DJ_PIN" />
+
+  <label>Audio Source</label>
+  <div class="row">
+    <select id="audioSource">
+      <option value="default">Default Microphone</option>
+    </select>
+    <button type="button" id="refreshDevices" class="small-btn" title="Refresh audio devices">↻</button>
+  </div>
+  <div class="hint">Tap ↻ to load specific microphones or USB interfaces.</div>
 
   <label>Server Type</label>
   <select id="serverType">
@@ -44,14 +56,15 @@
   <div id="log">Status: Idle</div>
 
   <script>
-    let ws, recorder, stream, wakeLock;
+    let ws, recorder, activeStreams = [], audioCtx, wakeLock;
     const btn = document.getElementById('toggleBtn');
     const log = document.getElementById('log');
     const serverTypeEl = document.getElementById('serverType');
     const mountGroup = document.getElementById('mountGroup');
     const portHint = document.getElementById('portHint');
+    const audioSourceEl = document.getElementById('audioSource');
+    const refreshBtn = document.getElementById('refreshDevices');
 
-    // Toggle Mountpoint visibility & port hint based on server type
     serverTypeEl.onchange = () => {
       const isIcecast = serverTypeEl.value === 'icecast';
       mountGroup.style.display = isIcecast ? 'block' : 'none';
@@ -59,6 +72,58 @@
         ? 'Enter your Icecast port number.'
         : 'Enter your standard listener port (script automatically uses Port + 1 for SHOUTcast).';
     };
+
+    async function loadAudioDevices(requestPermission = false) {
+      try {
+        if (requestPermission) {
+          const temp = await navigator.mediaDevices.getUserMedia({ audio: true });
+          temp.getTracks().forEach(t => t.stop());
+        }
+
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const inputs = devices.filter(d => d.kind === 'audioinput');
+        const previousValue = audioSourceEl.value;
+
+        audioSourceEl.innerHTML = '';
+
+        const defaultOpt = document.createElement('option');
+        defaultOpt.value = 'default';
+        defaultOpt.textContent = 'Default Microphone';
+        audioSourceEl.appendChild(defaultOpt);
+
+        inputs.forEach((device, idx) => {
+          if (device.deviceId === 'default') return;
+          const opt = document.createElement('option');
+          opt.value = device.deviceId;
+          opt.textContent = device.label || `Microphone / Input ${idx + 1}`;
+          audioSourceEl.appendChild(opt);
+        });
+
+        if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+          const tabOpt = document.createElement('option');
+          tabOpt.value = 'tab-only';
+          tabOpt.textContent = 'Browser Tab / System Audio Only (Desktop)';
+          audioSourceEl.appendChild(tabOpt);
+
+          const mixOpt = document.createElement('option');
+          mixOpt.value = 'tab-plus-mic';
+          mixOpt.textContent = 'Browser Tab + Default Mic Mixed (Desktop)';
+          audioSourceEl.appendChild(mixOpt);
+        }
+
+        if ([...audioSourceEl.options].some(o => o.value === previousValue)) {
+          audioSourceEl.value = previousValue;
+        }
+      } catch (err) {
+        log.textContent = `Device list error: ${err.message}`;
+      }
+    }
+
+    refreshBtn.onclick = () => loadAudioDevices(true);
+    if (navigator.mediaDevices) {
+      loadAudioDevices(false);
+      navigator.mediaDevices.ondevicechange = () => loadAudioDevices(false);
+    }
 
     function getSupportedMimeType() {
       const types = [
@@ -75,6 +140,49 @@
       return '';
     }
 
+    async function getSelectedAudioStream() {
+      const choice = audioSourceEl.value;
+      const cleanAudioConstraints = {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      };
+
+      if (choice === 'tab-only' || choice === 'tab-plus-mic') {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: cleanAudioConstraints
+        });
+        activeStreams.push(displayStream);
+
+        const sysAudioTracks = displayStream.getAudioTracks();
+        if (!sysAudioTracks.length) {
+          throw new Error('No audio shared. Tick "Share tab audio" or "Share system audio" in the popup.');
+        }
+
+        if (choice === 'tab-only') {
+          return new MediaStream(sysAudioTracks);
+        }
+
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: cleanAudioConstraints });
+        activeStreams.push(micStream);
+
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const dest = audioCtx.createMediaStreamDestination();
+        audioCtx.createMediaStreamSource(new MediaStream(sysAudioTracks)).connect(dest);
+        audioCtx.createMediaStreamSource(micStream).connect(dest);
+        return dest.stream;
+      }
+
+      const constraints = choice === 'default'
+        ? { audio: cleanAudioConstraints }
+        : { audio: { ...cleanAudioConstraints, deviceId: { exact: choice } } };
+
+      const micStream = await navigator.mediaDevices.getUserMedia(constraints);
+      activeStreams.push(micStream);
+      return micStream;
+    }
+
     async function requestWakeLock() {
       try {
         if ('wakeLock' in navigator) {
@@ -87,8 +195,11 @@
       if (recorder && recorder.state !== 'inactive') {
         try { recorder.stop(); } catch (_) {}
       }
-      if (stream) {
-        stream.getTracks().forEach(t => t.stop());
+      activeStreams.forEach(s => s.getTracks().forEach(t => t.stop()));
+      activeStreams = [];
+      if (audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
       }
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.close();
@@ -108,14 +219,8 @@
       }
 
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false
-          }
-        });
-
+        const finalStream = await getSelectedAudioStream();
+        await loadAudioDevices(false);
         await requestWakeLock();
 
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -133,7 +238,7 @@
 
           const mimeType = getSupportedMimeType();
           const options = mimeType ? { mimeType } : undefined;
-          recorder = new MediaRecorder(stream, options);
+          recorder = new MediaRecorder(finalStream, options);
 
           recorder.ondataavailable = (e) => {
             if (e.data && e.data.size > 0 && ws.readyState === WebSocket.OPEN) {
@@ -153,7 +258,7 @@
 
         ws.onclose = () => stopAll();
       } catch (err) {
-        stopAll(`Mic/Browser Error: ${err.message}`);
+        stopAll(`Audio/Browser Error: ${err.message}`);
       }
     };
   </script>
