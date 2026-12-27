@@ -196,16 +196,16 @@ btn.onclick = async () => {
         const data = JSON.parse(e.data);
         log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
       };
-    };
     
-ws.onclose = () => {
-  if (!userStopped) {
-    log.textContent = 'Status: Connection dropped — reconnecting in 2s...';
-    setTimeout(() => { if (!userStopped) startWebSocket(finalStream); }, 2000);
-  } else {
-    stopAll();
-  }
-};
+      ws.onclose = () => {
+        if (!userStopped) {
+          log.textContent = 'Status: Connection dropped — reconnecting in 2s...';
+          setTimeout(() => { if (!userStopped) startWebSocket(finalStream); }, 2000);
+        } else {
+          stopAll();
+        }
+      };
+    };
     
   } catch (err) {
     stopAll(`Audio/Browser Error: ${err.message}`);
