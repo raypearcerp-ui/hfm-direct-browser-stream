@@ -191,12 +191,13 @@ btn.onclick = async () => {
         btn.textContent = 'Stop Broadcasting';
         log.textContent = `Status: Streaming (${mimeType || 'default codec'})...`;
       };
-    };
-    ws.onmessage = (e) => {
-      const data = JSON.parse(e.data);
-      log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
-    };
 
+      ws.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+        log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
+      };
+    };
+    
 ws.onclose = () => {
   if (!userStopped) {
     log.textContent = 'Status: Connection dropped — reconnecting in 2s...';
