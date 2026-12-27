@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MyRadioStream Web DJ</title>
+  <title>HFM Stream via browser</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; max-width: 460px; margin: 32px auto; padding: 0 16px; }
     label { display: block; margin-top: 12px; font-weight: 600; font-size: 14px; }
@@ -21,10 +21,10 @@
   </style>
 </head>
 <body>
-  <h2>MyRadioStream Web DJ</h2>
+  <h2>HFM Stream via browser</h2>
 
-  <label>Bridge DJ PIN</label>
-  <input id="pin" type="password" placeholder="Your Render DJ_PIN" />
+  <label>Hayes FM streaming password</label>
+  <input id="pin" type="password" placeholder="Hayes FM streaming password" />
 
   <label>Audio Source</label>
   <div class="row">
@@ -51,10 +51,10 @@
     <option value="icecast">Icecast</option>
   </select>
 
-  <label>Server Host (no http://)</label>
-  <input id="host" placeholder="e.g. https://myradiostream.com" autocapitalize="none" autocorrect="off" />
+  <label>Server Address / Host</label>
+  <input id="host" placeholder="s11.myradiostream.com" autocapitalize="none" autocorrect="off" />
 
-  <label>Listener Port</label>
+  <label>Stream Port</label>
   <input id="port" type="number" inputmode="numeric" placeholder="e.g. 12345" />
   <div id="portHint" class="hint">Enter your standard listener port (script automatically uses Port + 1 for SHOUTcast).</div>
 
@@ -63,7 +63,7 @@
     <input id="mount" value="/stream" autocapitalize="none" autocorrect="off" />
   </div>
 
-  <label>Source Password</label>
+  <label>Stream Password</label>
   <input id="password" type="password" />
 
   <button id="toggleBtn">Start Broadcasting</button>
