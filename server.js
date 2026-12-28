@@ -17,6 +17,8 @@ setInterval(() => {
 
 const DJ_PIN = process.env.DJ_PIN || '1234';
 
+app.get('/health', (req, res) => res.status(200).send('ok'));
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 wss.on('connection', (ws) => {
