@@ -1,4 +1,4 @@
-  let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, userStopped = false;
+  let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, userStopped, keepAliveTimer = false;
   const btn = document.getElementById('toggleBtn');
   const log = document.getElementById('log');
   const serverTypeEl = document.getElementById('serverType');
@@ -122,6 +122,7 @@
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     btn.textContent = 'Start Broadcasting';
     if (statusMsg) log.textContent = statusMsg;
+    clearInterval(keepAliveTimer);
   }
 
   function startWebSocket(finalStream) {
@@ -132,6 +133,8 @@
     ws = new WebSocket(`${proto}//${location.host}`);
 
     ws.onopen = () => {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = setInterval(() => fetch('/health').catch(() => {}), 5 * 60 * 1000);
       ws.send(JSON.stringify({
         pin: document.getElementById('pin').value,
         serverType: serverTypeEl.value,
