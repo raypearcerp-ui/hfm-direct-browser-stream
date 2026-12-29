@@ -21,6 +21,7 @@ setInterval(() => {
 
 // Health check to prevent Render 15-minute sleep while live
 app.get('/health', (req, res) => res.status(200).send('ok'));
+app.get('/status', (req, res) => res.json({ live: Boolean(activeFfmpeg), listeners: listeners.size }));
 
 // Direct MP3 listener endpoint (works in browsers, VLC, iOS, Sonos, etc.)
 app.get('/stream', (req, res) => {
