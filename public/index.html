@@ -29,13 +29,14 @@
   <input id="pin" type="password" placeholder="HFM stream password" />
 
   <label>Audio Source</label>
-  <div class="row">
-    <select id="audioSource">
-      <option value="default">Default Microphone</option>
-    </select>
-    <button type="button" id="refreshDevices" class="small-btn" title="Refresh audio devices">↻</button>
-  </div>
-  <div class="hint">Tap ↻ to load specific microphones or USB interfaces.</div>
+<div class="row">
+  <select id="audioSource">
+    <option value="default">Default Microphone</option>
+  </select>
+  <button type="button" id="refreshDevices" class="small-btn" title="Refresh audio devices">↻</button>
+  <button type="button" id="testMicBtn" class="small-btn">Test</button>
+</div>
+<div class="hint">Tap ↻ to load devices, or Test to check levels before going live.</div>
 
   <div class="meter-wrap">
     <div class="meter-bar-bg"><div id="meterFill"></div></div>
