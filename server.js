@@ -23,7 +23,18 @@ setInterval(() => {
 app.get('/health', (req, res) => res.status(200).send('ok'));
 app.get('/status', (req, res) => res.json({ live: Boolean(activeFfmpeg), listeners: listeners.size }));
 
-// Direct MP3 listener endpoint (supports /stream.mp3 and /stream for PlayIt Live, VLC, browsers, etc.)
+// Rolling buffer of recent MP3 chunks so PlayIt Live / BASS gets valid MP3 frames instantly
+let recentChunks = [];
+let recentBytes = 0;
+const MAX_PREBUFFER = 32768; // 32 KB (~2 seconds at 128kbps)
+
+// Valid 128kbps 44.1kHz stereo silent MP3 frame (417 bytes) for when offline
+const SILENT_MP3_FRAME = Buffer.alloc(417);
+SILENT_MP3_FRAME[0] = 0xff;
+SILENT_MP3_FRAME[1] = 0xfb;
+SILENT_MP3_FRAME[2] = 0x90;
+SILENT_MP3_FRAME[3] = 0x00;
+
 app.get(['/stream.mp3', '/stream'], (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'audio/mpeg',
@@ -39,6 +50,19 @@ app.get(['/stream.mp3', '/stream'], (req, res) => {
     'icy-metaint': '0',
     'Access-Control-Allow-Origin': '*'
   });
+
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  // Immediately feed pre-buffered live MP3 audio (or silent MP3 frame) so BASS gets a valid handle
+  if (recentChunks.length > 0) {
+    for (const c of recentChunks) res.write(c);
+  } else {
+    res.write(SILENT_MP3_FRAME);
+  }
+
+  listeners.add(res);
+  req.on('close', () => listeners.delete(res));
+});
 
   // Flush headers immediately so desktop players like PlayIt Live don't stall waiting for first byte
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
@@ -85,12 +109,18 @@ wss.on('connection', (ws) => {
 
         // Fan out live MP3 chunks to all connected /stream listeners
         ffmpeg.stdout.on('data', (chunk) => {
+          recentChunks.push(chunk);
+          recentBytes += chunk.length;
+          while (recentBytes > MAX_PREBUFFER && recentChunks.length > 1) {
+            recentBytes -= recentChunks.shift().length;
+          }
+
           for (const res of listeners) {
             if (!res.writableEnded) {
               res.write(chunk);
             }
-          }
-        });
+         }
+      });
 
         ffmpeg.on('close', () => {
           if (activeFfmpeg === ffmpeg) activeFfmpeg = null;
