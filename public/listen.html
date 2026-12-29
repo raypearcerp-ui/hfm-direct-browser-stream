@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Radio Player</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 420px; margin: 48px auto; padding: 0 16px; text-align: center; }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.5px; }
+    .live { background: #fee2e2; color: #b91c1c; }
+    .offline { background: #f3f4f6; color: #4b5563; }
+    button { margin-top: 20px; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border: none; border-radius: 8px; background: #111; color: #fff; cursor: pointer; }
+    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    .vol-row { margin-top: 18px; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+    .vol-row input { flex: 1; }
+    .raw-link { margin-top: 20px; font-size: 12px; color: #555; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span id="statusBadge" class="badge offline">CHECKING...</span>
+    <h2 style="margin: 14px 0 6px;">Live Broadcast</h2>
+    <div id="listenerCount" style="font-size: 13px; color: #666;">0 listeners tuned in</div>
+
+    <button id="playBtn" disabled>Play Stream</button>
+
+    <div class="vol-row">
+      <span>Volume</span>
+      <input id="vol" type="range" min="0" max="1" step="0.05" value="1" />
+    </div>
+
+    <div class="raw-link">
+      Direct MP3 URL:<br />
+      <a id="rawUrl" href="/stream" target="_blank"></a>
+    </div>
+  </div>
+
+  <audio id="player" preload="none"></audio>
+
+  <script>
+    const player = document.getElementById('player');
+    const playBtn = document.getElementById('playBtn');
+    const badge = document.getElementById('statusBadge');
+    const listenerCount = document.getElementById('listenerCount');
+    const vol = document.getElementById('vol');
+    const rawUrl = document.getElementById('rawUrl');
+
+    rawUrl.href = `${location.origin}/stream`;
+    rawUrl.textContent = `${location.origin}/stream`;
+
+    let isPlaying = false;
+
+    async function checkStatus() {
+      try {
+        const res = await fetch('/status');
+        const data = await res.json();
+        badge.textContent = data.live ? '● ON AIR' : 'OFF AIR';
+        badge.className = `badge ${data.live ? 'live' : 'offline'}`;
+        listenerCount.textContent = `${data.listeners} listener${data.listeners === 1 ? '' : 's'} tuned in`;
+        playBtn.disabled = !data.live && !isPlaying;
+      } catch (_) {}
+    }
+
+    playBtn.onclick = () => {
+      if (!isPlaying) {
+        // Cache-bust query ensures browsers connect to the live edge rather than cached silence
+        player.src = `/stream?t=${Date.now()}`;
+        player.play();
+        isPlaying = true;
+        playBtn.textContent = 'Stop Stream';
+      } else {
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+        isPlaying = false;
+        playBtn.textContent = 'Play Stream';
+      }
+    };
+
+    vol.oninput = () => { player.volume = vol.value; };
+
+    checkStatus();
+    setInterval(checkStatus, 5000);
+  </script>
+</body>
+</html>
