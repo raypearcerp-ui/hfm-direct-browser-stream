@@ -1,12 +1,23 @@
-let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, keepAliveTimer, userStopped = false;
+let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, keepAliveTimer;
+let broadcastStartTime = null, timerInterval = null, userStopped = false, isTesting = false;
+
 const btn = document.getElementById('toggleBtn');
+const testBtn = document.getElementById('testMicBtn');
 const log = document.getElementById('log');
 const audioSourceEl = document.getElementById('audioSource');
 const refreshBtn = document.getElementById('refreshDevices');
 const streamLink = document.getElementById('streamLink');
+const pinInput = document.getElementById('pin');
 
+// Restore saved PIN & display direct stream link
+pinInput.value = localStorage.getItem('webdj_pin') || '';
 streamLink.href = `${location.origin}/stream`;
 streamLink.textContent = `${location.origin}/stream`;
+
+// Save preferred audio source whenever changed
+audioSourceEl.onchange = () => {
+  localStorage.setItem('webdj_audio_source', audioSourceEl.value);
+};
 
 async function loadAudioDevices(requestPermission = false) {
   try {
@@ -16,7 +27,8 @@ async function loadAudioDevices(requestPermission = false) {
     }
     const devices = await navigator.mediaDevices.enumerateDevices();
     const inputs = devices.filter(d => d.kind === 'audioinput');
-    const prev = audioSourceEl.value;
+    const savedSource = localStorage.getItem('webdj_audio_source') || audioSourceEl.value;
+
     audioSourceEl.innerHTML = '<option value="default">Default Microphone</option>';
 
     inputs.forEach((d, i) => {
@@ -33,7 +45,10 @@ async function loadAudioDevices(requestPermission = false) {
         '<option value="tab-plus-mic">Browser Tab + Default Mic Mixed (Desktop)</option>'
       );
     }
-    if ([...audioSourceEl.options].some(o => o.value === prev)) audioSourceEl.value = prev;
+
+    if ([...audioSourceEl.options].some(o => o.value === savedSource)) {
+      audioSourceEl.value = savedSource;
+    }
   } catch (err) {
     log.textContent = `Device list error: ${err.message}`;
   }
@@ -72,6 +87,7 @@ function getSupportedMimeType() {
 
 async function getSelectedAudioStream() {
   const choice = audioSourceEl.value;
+  localStorage.setItem('webdj_audio_source', choice);
   const clean = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 
   if (choice === 'tab-only' || choice === 'tab-plus-mic') {
@@ -102,12 +118,28 @@ async function requestWakeLock() {
   try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
 }
 
+function formatDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const hrs = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+  const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const secs = String(totalSec % 60).padStart(2, '0');
+  return `${hrs}:${mins}:${secs}`;
+}
+
 function stopAll(statusMsg) {
   userStopped = true;
+  isTesting = false;
+  testBtn.textContent = 'Test';
   clearInterval(keepAliveTimer);
+  clearInterval(timerInterval);
+  broadcastStartTime = null;
+  const timerEl = document.getElementById('broadcastTimer');
+  if (timerEl) timerEl.textContent = 'On-Air Time: 00:00:00';
+
   if (meterAnimId) { cancelAnimationFrame(meterAnimId); meterAnimId = null; }
   document.getElementById('meterFill').style.width = '0%';
   document.getElementById('dbLabel').textContent = '-∞ dB';
+
   if (recorder && recorder.state !== 'inactive') { try { recorder.stop(); } catch (_) {} }
   activeStreams.forEach(s => s.getTracks().forEach(t => t.stop()));
   activeStreams = [];
@@ -118,6 +150,24 @@ function stopAll(statusMsg) {
   if (statusMsg) log.textContent = statusMsg;
 }
 
+testBtn.onclick = async () => {
+  if (!userStopped && recorder && recorder.state === 'recording') return;
+  if (isTesting) {
+    stopAll('Status: Idle');
+    return;
+  }
+  try {
+    const testStream = await getSelectedAudioStream();
+    await loadAudioDevices(false);
+    startLevelMeter(testStream);
+    isTesting = true;
+    testBtn.textContent = 'Stop Test';
+    log.textContent = 'Status: Testing audio levels (not live)...';
+  } catch (err) {
+    stopAll(`Audio Test Error: ${err.message}`);
+  }
+};
+
 function startWebSocket(finalStream) {
   if (userStopped) return;
   if (recorder && recorder.state !== 'inactive') { try { recorder.stop(); } catch (_) {} }
@@ -126,10 +176,19 @@ function startWebSocket(finalStream) {
   ws = new WebSocket(`${proto}//${location.host}`);
 
   ws.onopen = () => {
+    localStorage.setItem('webdj_pin', pinInput.value);
+
     clearInterval(keepAliveTimer);
     keepAliveTimer = setInterval(() => fetch('/health').catch(() => {}), 5 * 60 * 1000);
 
-    ws.send(JSON.stringify({ pin: document.getElementById('pin').value }));
+    if (!broadcastStartTime) broadcastStartTime = Date.now();
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+      const timerEl = document.getElementById('broadcastTimer');
+      if (timerEl) timerEl.textContent = `On-Air Time: ${formatDuration(Date.now() - broadcastStartTime)}`;
+    }, 1000);
+
+    ws.send(JSON.stringify({ pin: pinInput.value }));
 
     const mimeType = getSupportedMimeType();
     recorder = new MediaRecorder(finalStream, mimeType ? { mimeType } : undefined);
@@ -155,10 +214,11 @@ function startWebSocket(finalStream) {
 }
 
 btn.onclick = async () => {
-  if (!userStopped && (recorder && recorder.state === 'recording' || (ws && ws.readyState !== WebSocket.CLOSED))) {
+  if (!userStopped && ((recorder && recorder.state === 'recording') || (ws && ws.readyState !== WebSocket.CLOSED))) {
     stopAll('Status: Stopped');
     return;
   }
+  if (isTesting) stopAll();
   userStopped = false;
   try {
     const finalStream = await getSelectedAudioStream();
