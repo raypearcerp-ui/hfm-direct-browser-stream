@@ -11,29 +11,31 @@ const wss = new WebSocket.Server({ server });
 const DJ_PIN = process.env.DJ_PIN || '1234';
 const listeners = new Set();
 let activeFfmpeg = null;
+let streamStartedAt = null;
 
-// Keep-alive ping for WebSockets
+let recentChunks = [];
+let recentBytes = 0;
+const MAX_PREBUFFER = 32768;
+
+const SILENT_MP3_FRAME = Buffer.alloc(417);
+SILENT_MP3_FRAME[0] = 0xff;
+SILENT_MP3_FRAME[1] = 0xfb;
+SILENT_MP3_FRAME[2] = 0x90;
+SILENT_MP3_FRAME[3] = 0x00;
+
 setInterval(() => {
   wss.clients.forEach((client) => {
     if (client.readyState === WebSocket.OPEN) client.ping();
   });
 }, 20000);
 
-// Health check to prevent Render 15-minute sleep while live
 app.get('/health', (req, res) => res.status(200).send('ok'));
-app.get('/status', (req, res) => res.json({ live: Boolean(activeFfmpeg), listeners: listeners.size }));
 
-// Rolling buffer of recent MP3 chunks so PlayIt Live / BASS gets valid MP3 frames instantly
-let recentChunks = [];
-let recentBytes = 0;
-const MAX_PREBUFFER = 32768; // 32 KB (~2 seconds at 128kbps)
-
-// Valid 128kbps 44.1kHz stereo silent MP3 frame (417 bytes) for when offline
-const SILENT_MP3_FRAME = Buffer.alloc(417);
-SILENT_MP3_FRAME[0] = 0xff;
-SILENT_MP3_FRAME[1] = 0xfb;
-SILENT_MP3_FRAME[2] = 0x90;
-SILENT_MP3_FRAME[3] = 0x00;
+app.get('/status', (req, res) => res.json({
+  live: Boolean(activeFfmpeg),
+  listeners: listeners.size,
+  startedAt: streamStartedAt
+}));
 
 app.get(['/stream.mp3', '/stream'], (req, res) => {
   res.writeHead(200, {
@@ -53,23 +55,11 @@ app.get(['/stream.mp3', '/stream'], (req, res) => {
 
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
-  // Immediately feed pre-buffered live MP3 audio (or silent MP3 frame) so BASS gets a valid handle
   if (recentChunks.length > 0) {
     for (const c of recentChunks) res.write(c);
   } else {
     res.write(SILENT_MP3_FRAME);
   }
-
-  listeners.add(res);
-  req.on('close', () => listeners.delete(res));
-});
-
-  // Flush headers immediately so desktop players like PlayIt Live don't stall waiting for first byte
-  if (typeof res.flushHeaders === 'function') res.flushHeaders();
-
-  listeners.add(res);
-  req.on('close', () => listeners.delete(res));
-});
 
   listeners.add(res);
   req.on('close', () => listeners.delete(res));
@@ -90,7 +80,6 @@ wss.on('connection', (ws) => {
           return;
         }
 
-        // Stop any previous stream if reconnecting
         if (activeFfmpeg) {
           try { activeFfmpeg.kill('SIGINT'); } catch (_) {}
         }
@@ -106,8 +95,8 @@ wss.on('connection', (ws) => {
         ]);
 
         activeFfmpeg = ffmpeg;
+        if (!streamStartedAt) streamStartedAt = Date.now();
 
-        // Fan out live MP3 chunks to all connected /stream listeners
         ffmpeg.stdout.on('data', (chunk) => {
           recentChunks.push(chunk);
           recentBytes += chunk.length;
@@ -119,11 +108,16 @@ wss.on('connection', (ws) => {
             if (!res.writableEnded) {
               res.write(chunk);
             }
-         }
-      });
+          }
+        });
 
         ffmpeg.on('close', () => {
-          if (activeFfmpeg === ffmpeg) activeFfmpeg = null;
+          if (activeFfmpeg === ffmpeg) {
+            activeFfmpeg = null;
+            streamStartedAt = null;
+            recentChunks = [];
+            recentBytes = 0;
+          }
           ws.send(JSON.stringify({ status: 'Broadcast stopped' }));
         });
 
@@ -143,7 +137,12 @@ wss.on('connection', (ws) => {
     if (ffmpeg) {
       ffmpeg.stdin.end();
       ffmpeg.kill('SIGINT');
-      if (activeFfmpeg === ffmpeg) activeFfmpeg = null;
+      if (activeFfmpeg === ffmpeg) {
+        activeFfmpeg = null;
+        streamStartedAt = null;
+        recentChunks = [];
+        recentBytes = 0;
+      }
     }
   });
 });
