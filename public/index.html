@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HFM Stream via browser</title>
+  <title>Direct Web DJ Stream</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; max-width: 460px; margin: 32px auto; padding: 0 16px; }
     label { display: block; margin-top: 12px; font-weight: 600; font-size: 14px; }
@@ -18,13 +18,15 @@
     .meter-bar-bg { width: 100%; height: 14px; background: #333; border-radius: 4px; overflow: hidden; }
     #meterFill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e 0%, #eab308 75%, #ef4444 95%); transition: width 50ms linear; }
     .meter-labels { display: flex; justify-content: space-between; font-size: 11px; color: #aaa; margin-top: 4px; }
+    .share-box { margin-top: 16px; padding: 12px; background: #eef6ff; border-radius: 6px; font-size: 13px; }
+    .share-box a { font-weight: 600; word-break: break-all; }
   </style>
 </head>
 <body>
-  <h2>HFM Stream via browser</h2>
+  <h2>Direct Web DJ Stream</h2>
 
-  <label>Hayes FM streaming password</label>
-  <input id="pin" type="password" placeholder="Hayes FM streaming password" />
+  <label>Bridge DJ PIN</label>
+  <input id="pin" type="password" placeholder="Your Render DJ_PIN" />
 
   <label>Audio Source</label>
   <div class="row">
@@ -32,9 +34,8 @@
       <option value="default">Default Microphone</option>
     </select>
     <button type="button" id="refreshDevices" class="small-btn" title="Refresh audio devices">↻</button>
-    <button type="button" id="testMicBtn" class="small-btn">Test</button>
   </div>
-  <div class="hint">Tap ↻ to load devices, or Test to check levels before going live.</div>
+  <div class="hint">Tap ↻ to load specific microphones or USB interfaces.</div>
 
   <div class="meter-wrap">
     <div class="meter-bar-bg"><div id="meterFill"></div></div>
@@ -45,29 +46,13 @@
     </div>
   </div>
 
-  <label>Server Type</label>
-  <select id="serverType">
-    <option value="shoutcast">SHOUTcast (MyRadioStream Free Default)</option>
-    <option value="icecast">Icecast</option>
-  </select>
-
-  <label>Server Address / Host</label>
-  <input id="host" placeholder="e.g. s11.myradiostream.com" autocapitalize="none" autocorrect="off" />
-
-  <label>Stream Port</label>
-  <input id="port" type="number" inputmode="numeric" placeholder="e.g. 12345" />
-  <div id="portHint" class="hint">Enter your standard listener port (script automatically uses Port + 1 for SHOUTcast).</div>
-
-  <div id="mountGroup" style="display: none;">
-    <label>Mountpoint</label>
-    <input id="mount" value="/stream" autocapitalize="none" autocorrect="off" />
-  </div>
-
-  <label>Stream Password</label>
-  <input id="password" type="password" />
-
   <button id="toggleBtn">Start Broadcasting</button>
   <div id="log">Status: Idle</div>
+
+  <div class="share-box">
+    Direct Listener Stream URL:<br />
+    <a id="streamLink" href="/stream" target="_blank"></a>
+  </div>
 
   <script src="app.js"></script>
 </body>
