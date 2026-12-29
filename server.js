@@ -23,14 +23,29 @@ setInterval(() => {
 app.get('/health', (req, res) => res.status(200).send('ok'));
 app.get('/status', (req, res) => res.json({ live: Boolean(activeFfmpeg), listeners: listeners.size }));
 
-// Direct MP3 listener endpoint (works in browsers, VLC, iOS, Sonos, etc.)
-app.get('/stream', (req, res) => {
+// Direct MP3 listener endpoint (supports /stream.mp3 and /stream for PlayIt Live, VLC, browsers, etc.)
+app.get(['/stream.mp3', '/stream'], (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'audio/mpeg',
-    'Cache-Control': 'no-cache, no-store',
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    'Pragma': 'no-cache',
     'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    'icy-name': 'Live Web DJ',
+    'icy-genre': 'Live',
+    'icy-pub': '0',
+    'icy-br': '128',
+    'icy-sr': '44100',
+    'icy-metaint': '0',
     'Access-Control-Allow-Origin': '*'
   });
+
+  // Flush headers immediately so desktop players like PlayIt Live don't stall waiting for first byte
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  listeners.add(res);
+  req.on('close', () => listeners.delete(res));
+});
 
   listeners.add(res);
   req.on('close', () => listeners.delete(res));
