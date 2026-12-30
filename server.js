@@ -9,20 +9,63 @@ const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
 const DJ_PIN = process.env.DJ_PIN || '1234';
+const GRACE_PERIOD_MS = 30000; // 30 seconds before giving up on a dropped input
+
 const listeners = new Set();
 let activeFfmpeg = null;
 let activeSessionId = null;
 let streamStartedAt = null;
+let lastAudioAt = 0;
+let graceTimeout = null;
 
 let recentChunks = [];
 let recentBytes = 0;
 const MAX_PREBUFFER = 32768;
 
+// Valid 128kbps 44.1kHz stereo silent MP3 frame (417 bytes = ~26.12ms of audio)
 const SILENT_MP3_FRAME = Buffer.alloc(417);
 SILENT_MP3_FRAME[0] = 0xff;
 SILENT_MP3_FRAME[1] = 0xfb;
 SILENT_MP3_FRAME[2] = 0x90;
 SILENT_MP3_FRAME[3] = 0x00;
+
+function broadcastMp3Chunk(chunk) {
+  recentChunks.push(chunk);
+  recentBytes += chunk.length;
+  while (recentBytes > MAX_PREBUFFER && recentChunks.length > 1) {
+    recentBytes -= recentChunks.shift().length;
+  }
+  for (const res of listeners) {
+    if (!res.writableEnded) {
+      res.write(chunk);
+    }
+  }
+}
+
+function endStreamCompletely() {
+  clearTimeout(graceTimeout);
+  graceTimeout = null;
+  activeFfmpeg = null;
+  activeSessionId = null;
+  streamStartedAt = null;
+  recentChunks = [];
+  recentBytes = 0;
+  // Close listener connections so PlayIt Live knows the show truly ended and moves on
+  for (const res of listeners) {
+    if (!res.writableEnded) res.end();
+  }
+  listeners.clear();
+}
+
+// Feed continuous silent MP3 frames if live audio pauses for >400ms during an active session
+setInterval(() => {
+  if (!activeSessionId) return;
+  if (Date.now() - lastAudioAt > 400) {
+    // 10 frames (~261ms of silence) sent every 250ms keeps PlayIt Live's buffer full
+    const silenceBurst = Buffer.concat(Array(10).fill(SILENT_MP3_FRAME));
+    broadcastMp3Chunk(silenceBurst);
+  }
+}, 250);
 
 setInterval(() => {
   wss.clients.forEach((client) => {
@@ -33,7 +76,7 @@ setInterval(() => {
 app.get('/health', (req, res) => res.status(200).send('ok'));
 
 app.get('/status', (req, res) => res.json({
-  live: Boolean(activeFfmpeg),
+  live: Boolean(activeSessionId),
   listeners: listeners.size,
   startedAt: streamStartedAt
 }));
@@ -70,29 +113,47 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 wss.on('connection', (ws) => {
   let ffmpeg = null;
+  let thisSessionId = null;
 
   ws.on('message', (msg, isBinary) => {
     if (!isBinary) {
       try {
         const cfg = JSON.parse(msg.toString());
+
+        // Clean explicit stop sent when DJ clicks "Stop Broadcasting"
+        if (cfg.action === 'stop' && cfg.sessionId === activeSessionId) {
+          if (ffmpeg) {
+            try { ffmpeg.stdin.end(); ffmpeg.kill('SIGINT'); } catch (_) {}
+          }
+          endStreamCompletely();
+          return;
+        }
+
         if (cfg.pin !== DJ_PIN) {
           ws.send(JSON.stringify({ error: 'Invalid DJ PIN' }));
           ws.close(4001, 'Invalid PIN');
           return;
         }
 
-        // Block any different DJ session if a broadcast is already active
-        if (activeFfmpeg && activeSessionId && cfg.sessionId !== activeSessionId) {
+        // Block any different DJ session if a broadcast (or its 30s grace period) is active
+        if (activeSessionId && cfg.sessionId !== activeSessionId) {
           ws.send(JSON.stringify({ error: 'Stream is already in use by another DJ!' }));
           ws.close(4002, 'Stream in use');
           return;
+        }
+
+        // DJ reconnected within the 30-second grace period — cancel shutdown!
+        if (graceTimeout) {
+          clearTimeout(graceTimeout);
+          graceTimeout = null;
         }
 
         if (activeFfmpeg) {
           try { activeFfmpeg.kill('SIGINT'); } catch (_) {}
         }
 
-        activeSessionId = cfg.sessionId || 'default-session';
+        thisSessionId = cfg.sessionId || 'default-session';
+        activeSessionId = thisSessionId;
 
         ffmpeg = spawn('ffmpeg', [
           '-i', 'pipe:0',
@@ -106,31 +167,20 @@ wss.on('connection', (ws) => {
 
         activeFfmpeg = ffmpeg;
         if (!streamStartedAt) streamStartedAt = Date.now();
+        lastAudioAt = Date.now();
 
         ffmpeg.stdout.on('data', (chunk) => {
-          recentChunks.push(chunk);
-          recentBytes += chunk.length;
-          while (recentBytes > MAX_PREBUFFER && recentChunks.length > 1) {
-            recentBytes -= recentChunks.shift().length;
-          }
-
-          for (const res of listeners) {
-            if (!res.writableEnded) {
-              res.write(chunk);
-            }
-          }
+          lastAudioAt = Date.now();
+          broadcastMp3Chunk(chunk);
         });
 
         ffmpeg.on('close', () => {
           if (activeFfmpeg === ffmpeg) {
             activeFfmpeg = null;
-            activeSessionId = null;
-            streamStartedAt = null;
-            recentChunks = [];
-            recentBytes = 0;
-          }
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ status: 'Broadcast stopped' }));
+            // Start 30-second grace timer if session wasn't explicitly stopped
+            if (activeSessionId && !graceTimeout) {
+              graceTimeout = setTimeout(() => endStreamCompletely(), GRACE_PERIOD_MS);
+            }
           }
         });
 
@@ -148,15 +198,12 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (ffmpeg) {
-      ffmpeg.stdin.end();
-      ffmpeg.kill('SIGINT');
-      if (activeFfmpeg === ffmpeg) {
-        activeFfmpeg = null;
-        activeSessionId = null;
-        streamStartedAt = null;
-        recentChunks = [];
-        recentBytes = 0;
-      }
+      try { ffmpeg.stdin.end(); ffmpeg.kill('SIGINT'); } catch (_) {}
+    }
+    // If this was the active DJ and they didn't click Stop, hold stream open for 30s
+    if (thisSessionId && thisSessionId === activeSessionId && !graceTimeout) {
+      activeFfmpeg = null;
+      graceTimeout = setTimeout(() => endStreamCompletely(), GRACE_PERIOD_MS);
     }
   });
 });
