@@ -57,11 +57,10 @@ function endStreamCompletely() {
   listeners.clear();
 }
 
-// Feed continuous silent MP3 frames if live audio pauses for >400ms during an active session
+// Feed continuous silent MP3 frames only if live audio pauses for >1.5s (true dropout)
 setInterval(() => {
   if (!activeSessionId) return;
-  if (Date.now() - lastAudioAt > 400) {
-    // 10 frames (~261ms of silence) sent every 250ms keeps PlayIt Live's buffer full
+  if (Date.now() - lastAudioAt > 1500) {
     const silenceBurst = Buffer.concat(Array(10).fill(SILENT_MP3_FRAME));
     broadcastMp3Chunk(silenceBurst);
   }
