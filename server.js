@@ -11,6 +11,7 @@ const wss = new WebSocket.Server({ server });
 const DJ_PIN = process.env.DJ_PIN || '1234';
 const listeners = new Set();
 let activeFfmpeg = null;
+let activeSessionId = null;
 let streamStartedAt = null;
 
 let recentChunks = [];
@@ -76,13 +77,22 @@ wss.on('connection', (ws) => {
         const cfg = JSON.parse(msg.toString());
         if (cfg.pin !== DJ_PIN) {
           ws.send(JSON.stringify({ error: 'Invalid DJ PIN' }));
-          ws.close();
+          ws.close(4001, 'Invalid PIN');
+          return;
+        }
+
+        // Block any different DJ session if a broadcast is already active
+        if (activeFfmpeg && activeSessionId && cfg.sessionId !== activeSessionId) {
+          ws.send(JSON.stringify({ error: 'Stream is already in use by another DJ!' }));
+          ws.close(4002, 'Stream in use');
           return;
         }
 
         if (activeFfmpeg) {
           try { activeFfmpeg.kill('SIGINT'); } catch (_) {}
         }
+
+        activeSessionId = cfg.sessionId || 'default-session';
 
         ffmpeg = spawn('ffmpeg', [
           '-i', 'pipe:0',
@@ -114,11 +124,14 @@ wss.on('connection', (ws) => {
         ffmpeg.on('close', () => {
           if (activeFfmpeg === ffmpeg) {
             activeFfmpeg = null;
+            activeSessionId = null;
             streamStartedAt = null;
             recentChunks = [];
             recentBytes = 0;
           }
-          ws.send(JSON.stringify({ status: 'Broadcast stopped' }));
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ status: 'Broadcast stopped' }));
+          }
         });
 
         ws.send(JSON.stringify({ status: `Live! Listeners connected: ${listeners.size}` }));
@@ -139,6 +152,7 @@ wss.on('connection', (ws) => {
       ffmpeg.kill('SIGINT');
       if (activeFfmpeg === ffmpeg) {
         activeFfmpeg = null;
+        activeSessionId = null;
         streamStartedAt = null;
         recentChunks = [];
         recentBytes = 0;
