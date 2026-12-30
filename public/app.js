@@ -1,5 +1,6 @@
 let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, keepAliveTimer;
 let broadcastStartTime = null, timerInterval = null, userStopped = false, isTesting = false;
+const sessionId = Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 const btn = document.getElementById('toggleBtn');
 const testBtn = document.getElementById('testMicBtn');
@@ -9,12 +10,10 @@ const refreshBtn = document.getElementById('refreshDevices');
 const streamLink = document.getElementById('streamLink');
 const pinInput = document.getElementById('pin');
 
-// Restore saved PIN & display direct stream link
 pinInput.value = localStorage.getItem('webdj_pin') || '';
 streamLink.href = `${location.origin}/stream`;
 streamLink.textContent = `${location.origin}/stream`;
 
-// Save preferred audio source whenever changed
 audioSourceEl.onchange = () => {
   localStorage.setItem('webdj_audio_source', audioSourceEl.value);
 };
@@ -129,7 +128,7 @@ function formatDuration(ms) {
 function stopAll(statusMsg) {
   userStopped = true;
   isTesting = false;
-  testBtn.textContent = 'Test';
+  if (testBtn) testBtn.textContent = 'Test';
   clearInterval(keepAliveTimer);
   clearInterval(timerInterval);
   broadcastStartTime = null;
@@ -150,23 +149,25 @@ function stopAll(statusMsg) {
   if (statusMsg) log.textContent = statusMsg;
 }
 
-testBtn.onclick = async () => {
-  if (!userStopped && recorder && recorder.state === 'recording') return;
-  if (isTesting) {
-    stopAll('Status: Idle');
-    return;
-  }
-  try {
-    const testStream = await getSelectedAudioStream();
-    await loadAudioDevices(false);
-    startLevelMeter(testStream);
-    isTesting = true;
-    testBtn.textContent = 'Stop Test';
-    log.textContent = 'Status: Testing audio levels (not live)...';
-  } catch (err) {
-    stopAll(`Audio Test Error: ${err.message}`);
-  }
-};
+if (testBtn) {
+  testBtn.onclick = async () => {
+    if (!userStopped && recorder && recorder.state === 'recording') return;
+    if (isTesting) {
+      stopAll('Status: Idle');
+      return;
+    }
+    try {
+      const testStream = await getSelectedAudioStream();
+      await loadAudioDevices(false);
+      startLevelMeter(testStream);
+      isTesting = true;
+      testBtn.textContent = 'Stop Test';
+      log.textContent = 'Status: Testing audio levels (not live)...';
+    } catch (err) {
+      stopAll(`Audio Test Error: ${err.message}`);
+    }
+  };
+}
 
 function startWebSocket(finalStream) {
   if (userStopped) return;
@@ -188,7 +189,7 @@ function startWebSocket(finalStream) {
       if (timerEl) timerEl.textContent = `On-Air Time: ${formatDuration(Date.now() - broadcastStartTime)}`;
     }, 1000);
 
-    ws.send(JSON.stringify({ pin: pinInput.value }));
+    ws.send(JSON.stringify({ pin: pinInput.value, sessionId }));
 
     const mimeType = getSupportedMimeType();
     recorder = new MediaRecorder(finalStream, mimeType ? { mimeType } : undefined);
@@ -205,7 +206,12 @@ function startWebSocket(finalStream) {
     log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
   };
 
-  ws.onclose = () => {
+  ws.onclose = (e) => {
+    // Do not retry if rejected for wrong PIN (4001) or stream already in use (4002)
+    if (e.code === 4001 || e.code === 4002) {
+      stopAll();
+      return;
+    }
     if (!userStopped) {
       log.textContent = 'Status: Connection dropped — reconnecting in 2s...';
       setTimeout(() => startWebSocket(finalStream), 2000);
