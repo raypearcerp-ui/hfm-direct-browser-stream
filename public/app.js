@@ -236,3 +236,17 @@ btn.onclick = async () => {
     stopAll(`Audio/Browser Error: ${err.message}`);
   }
 };
+
+async function updateDjListenerCount() {
+  try {
+    const res = await fetch(`/status?t=${Date.now()}`, { cache: 'no-store' });
+    const data = await res.json();
+    const el = document.getElementById('djListenerCount');
+    if (el) {
+      el.textContent = `Listeners connected: ${data.listeners}`;
+    }
+  } catch (_) {}
+}
+
+updateDjListenerCount();
+setInterval(updateDjListenerCount, 5000);
