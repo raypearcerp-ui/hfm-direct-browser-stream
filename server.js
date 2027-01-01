@@ -74,11 +74,18 @@ setInterval(() => {
 
 app.get('/health', (req, res) => res.status(200).send('ok'));
 
-app.get('/status', (req, res) => res.json({
-  live: Boolean(activeSessionId),
-  listeners: listeners.size,
-  startedAt: streamStartedAt
-}));
+app.get('/status', (req, res) => {
+  res.set({
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+    'Pragma': 'no-cache',
+    'Expires': '0'
+  });
+  res.json({
+    live: Boolean(activeFfmpeg || activeSessionId),
+    listeners: listeners.size,
+    startedAt: streamStartedAt
+  });
+});
 
 app.get(['/stream.mp3', '/stream'], (req, res) => {
   res.writeHead(200, {
@@ -199,9 +206,8 @@ wss.on('connection', (ws) => {
     if (ffmpeg) {
       try { ffmpeg.stdin.end(); ffmpeg.kill('SIGINT'); } catch (_) {}
     }
-    // If this was the active DJ and they didn't click Stop, hold stream open for 30s
-    if (thisSessionId && thisSessionId === activeSessionId && !graceTimeout) {
-      activeFfmpeg = null;
+    // Only trigger the 30s grace timer if no newer ffmpeg process has already taken over
+    if (thisSessionId && thisSessionId === activeSessionId && !activeFfmpeg && !graceTimeout) {
       graceTimeout = setTimeout(() => endStreamCompletely(), GRACE_PERIOD_MS);
     }
   });
