@@ -217,14 +217,14 @@ function startWebSocket(finalStream) {
   };
 
   ws.onmessage = (e) => {
-    const data = JSON.parse(e.data);
-    if (data.error) {
-      log.textContent = `Error: ${data.error}`;
-    } else {
-      currentStatus = data.status;
-      refreshStatusLog();
-    }
-  };
+  const data = JSON.parse(e.data);
+  if (data.error) {
+    log.textContent = `Error: ${data.error}`;
+  } else {
+    currentStatus = data.status.replace(/\s*Listeners connected:\s*\d+/i, '').trim();
+    refreshStatusLog();
+  }
+};
 
   ws.onclose = (e) => {
     // Do not retry if rejected for wrong PIN (4001) or stream already in use (4002)
