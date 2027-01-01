@@ -1,5 +1,6 @@
 let ws, recorder, activeStreams = [], audioCtx, meterAnimId, wakeLock, keepAliveTimer;
 let broadcastStartTime = null, timerInterval = null, userStopped = false, isTesting = false;
+let currentStatus = 'Idle';
 const sessionId = Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 const btn = document.getElementById('toggleBtn');
@@ -125,6 +126,17 @@ function formatDuration(ms) {
   return `${hrs}:${mins}:${secs}`;
 }
 
+async function refreshStatusLog() {
+  try {
+    const res = await fetch(`/status?t=${Date.now()}`, { cache: 'no-store' });
+    const data = await res.json();
+    const suffix = data.live ? ` — Listeners connected: ${data.listeners}` : '';
+    log.textContent = `Status: ${currentStatus}${suffix}`;
+  } catch (_) {
+    log.textContent = `Status: ${currentStatus}`;
+  }
+}
+
 function stopAll(statusMsg) {
   userStopped = true;
   isTesting = false;
@@ -146,7 +158,10 @@ function stopAll(statusMsg) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.close();
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   btn.textContent = 'Start Broadcasting';
-  if (statusMsg) log.textContent = statusMsg;
+  if (statusMsg) {
+    currentStatus = statusMsg.replace(/^Status:\s*/i, '');
+    log.textContent = `Status: ${currentStatus}`;
+  }
 }
 
 if (testBtn) {
@@ -203,7 +218,12 @@ function startWebSocket(finalStream) {
 
   ws.onmessage = (e) => {
     const data = JSON.parse(e.data);
-    log.textContent = data.error ? `Error: ${data.error}` : `Status: ${data.status}`;
+    if (data.error) {
+      log.textContent = `Error: ${data.error}`;
+    } else {
+      currentStatus = data.status;
+      refreshStatusLog();
+    }
   };
 
   ws.onclose = (e) => {
@@ -237,16 +257,4 @@ btn.onclick = async () => {
   }
 };
 
-async function updateDjListenerCount() {
-  try {
-    const res = await fetch(`/status?t=${Date.now()}`, { cache: 'no-store' });
-    const data = await res.json();
-    const el = document.getElementById('djListenerCount');
-    if (el) {
-      el.textContent = `Listeners connected: ${data.listeners}`;
-    }
-  } catch (_) {}
-}
-
-updateDjListenerCount();
-setInterval(updateDjListenerCount, 5000);
+setInterval(refreshStatusLog, 5000);
