@@ -52,15 +52,16 @@
     let isPlaying = false;
 
     async function checkStatus() {
-      try {
-        const res = await fetch('/status');
-        const data = await res.json();
-        badge.textContent = data.live ? '● ON AIR' : 'OFF AIR';
-        badge.className = `badge ${data.live ? 'live' : 'offline'}`;
-        listenerCount.textContent = `${data.listeners} listener${data.listeners === 1 ? '' : 's'} tuned in`;
-        playBtn.disabled = !data.live && !isPlaying;
-      } catch (_) {}
-    }
+  try {
+    const res = await fetch(`/status?t=${Date.now()}`, { cache: 'no-store' });
+    const data = await res.json();
+    badge.textContent = data.live ? '● ON AIR' : 'OFF AIR';
+    badge.className = `badge ${data.live ? 'live' : 'offline'}`;
+    listenerCount.textContent = `${data.listeners} listener${data.listeners === 1 ? '' : 's'} tuned in`;
+    serverStartedAt = data.live && data.startedAt ? data.startedAt : null;
+    playBtn.disabled = false;
+  } catch (_) {}
+}
 
     playBtn.onclick = () => {
       if (!isPlaying) {
